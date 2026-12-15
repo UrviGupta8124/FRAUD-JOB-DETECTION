@@ -1,14 +1,12 @@
 services:
+  # ── Main Streamlit App ──────────────────────────────────────────────
   - type: web
     name: fraudguard-pro
-    env: python
+    env: docker
     plan: free
-    buildCommand: "bash build.sh"
-    startCommand: "streamlit run app_final.py --server.port=$PORT --server.address=0.0.0.0 --server.headless=true"
+    dockerfilePath: ./Dockerfile
     healthCheckPath: /_stcore/health
     envVars:
-      - key: PYTHON_VERSION
-        value: 3.11.0
       - key: SERPAPI_KEY
         sync: false
       - key: EMAIL_ADDRESS
@@ -19,6 +17,23 @@ services:
         value: imap.gmail.com
       - key: IMAP_PORT
         value: 993
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_API_VERSION
+        value: v26.0
+
+  # ── WhatsApp Webhook Flask Server ───────────────────────────────────
+  - type: web
+    name: fraudguard-webhook
+    env: docker
+    plan: free
+    dockerfilePath: ./Dockerfile.webhook
+    healthCheckPath: /health
+    envVars:
       - key: WHATSAPP_VERIFY_TOKEN
         sync: false
       - key: WHATSAPP_ACCESS_TOKEN

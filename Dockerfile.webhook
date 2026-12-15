@@ -1,0 +1,15 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir flask python-dotenv requests
+
+COPY whatsapp_webhook.py .
+COPY whatsapp_integration.py .
+COPY comprehensive_fraud_detection_v3.py .
+COPY fraud_keywords.py .
+
+EXPOSE 10000
+
+CMD python whatsapp_webhook.py
