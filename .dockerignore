@@ -1,0 +1,10 @@
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.env
+whatsapp_detections.db
+bert_fraud_model_trained/
+bert_fraud_model/
+.git/
+*.log
