@@ -1113,19 +1113,24 @@ with tab4:
                 
                 if "tesseract" in error_msg.lower() or "not installed" in error_msg.lower():
                     with st.expander("🔧 Fix Tesseract Issue"):
-                        st.markdown("""
-                        **System Check:**
-                        - ✓ Tesseract found at: C:\\Program Files\\Tesseract-OCR\\tesseract.exe
-                        - ✓ Language files at: C:\\Program Files\\Tesseract-OCR\\tessdata
-                        
-                        **Trying Workaround:**
-                        1. Close and reopen the app
-                        2. Restart Python interpreter
-                        3. If issue persists, try re-installing pytesseract:
-                           ```
-                           pip install --upgrade pytesseract
-                           ```
-                        """)
+                        import platform
+                        if platform.system() == "Windows":
+                            st.markdown("""
+                            **Install Tesseract on Windows:**
+                            1. Download from: https://github.com/UB-Mannheim/tesseract/wiki
+                            2. Install to: `C:\\Program Files\\Tesseract-OCR`
+                            3. Restart the app
+                            """)
+                        else:
+                            st.markdown("""
+                            **On Render/Linux** — Tesseract is installed via `packages.txt`.
+                            If this error persists, ensure `packages.txt` contains:
+                            ```
+                            tesseract-ocr
+                            tesseract-ocr-eng
+                            ```
+                            Then trigger a manual redeploy on Render.
+                            """)
                 else:
                     with st.expander("🔧 Troubleshooting"):
                         st.text(error_msg)
@@ -1152,7 +1157,15 @@ with tab5:
         import sys
 
         wa_cfg = check_whatsapp_configured()
-        webhook_ok, webhook_status_msg = check_webhook_server_health(5000)
+
+        # On Render the webhook runs as part of this same process via the app URL
+        import platform
+        is_render = os.getenv("RENDER") is not None
+        if is_render:
+            webhook_ok = True
+            webhook_status_msg = f"Webhook active at {os.getenv('RENDER_EXTERNAL_URL', 'your Render URL')}/webhook"
+        else:
+            webhook_ok, webhook_status_msg = check_webhook_server_health(5000)
 
         col_status1, col_status2 = st.columns(2)
         with col_status1:
@@ -1193,7 +1206,7 @@ with tab5:
                 else:
                     st.info(f"🟡 {webhook_status_msg}")
 
-                if not webhook_ok:
+                if not webhook_ok and not is_render:
                     if st.button("🚀 Start Local Webhook Server (:5000)", key="wa_start_webhook_btn", width="stretch"):
                         try:
                             webhook_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "whatsapp_webhook.py")
