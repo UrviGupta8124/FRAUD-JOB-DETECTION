@@ -26,6 +26,17 @@ def health_check():
     return jsonify({"status": "ok", "service": "whatsapp_webhook"}), 200
 
 
+@app.route("/detections", methods=["GET"])
+def get_detections():
+    """Return recent detections as JSON for the Streamlit dashboard."""
+    from whatsapp_integration import get_whatsapp_detections, get_whatsapp_stats
+    limit = int(request.args.get("limit", 100))
+    verdict = request.args.get("verdict", "ALL")
+    rows = get_whatsapp_detections(limit=limit, verdict_filter=verdict)
+    stats = get_whatsapp_stats()
+    return jsonify({"detections": rows, "stats": stats}), 200
+
+
 @app.route("/webhook", methods=["GET"])
 def verify_webhook():
     """Meta WhatsApp webhook verification endpoint."""

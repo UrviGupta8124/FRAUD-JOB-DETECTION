@@ -1165,13 +1165,31 @@ with tab5:
 
         wa_cfg = check_whatsapp_configured()
 
-        # On Render the webhook runs as part of this same process via the app URL
-        import platform
+        # On Render, detections live in the webhook service — fetch via API
         is_render = os.getenv("RENDER") is not None
+        WEBHOOK_URL = "https://fraudguard-webhook.onrender.com"
+
+        def get_remote_detections(limit=100, verdict="ALL"):
+            try:
+                r = requests.get(f"{WEBHOOK_URL}/detections", params={"limit": limit, "verdict": verdict}, timeout=5)
+                if r.ok:
+                    return r.json().get("detections", [])
+            except Exception:
+                pass
+            return get_whatsapp_detections(limit=limit, verdict_filter=verdict)
+
+        def get_remote_stats():
+            try:
+                r = requests.get(f"{WEBHOOK_URL}/detections", params={"limit": 1}, timeout=5)
+                if r.ok:
+                    return r.json().get("stats", {})
+            except Exception:
+                pass
+            return get_whatsapp_stats()
+
         if is_render:
             webhook_ok = True
-            render_url = os.getenv("RENDER_EXTERNAL_URL", "https://your-app.onrender.com")
-            webhook_status_msg = f"Webhook active at {render_url}/webhook"
+            webhook_status_msg = f"Webhook active at {WEBHOOK_URL}/webhook"
         else:
             webhook_ok, webhook_status_msg = check_webhook_server_health(5001)
 
@@ -1234,7 +1252,7 @@ with tab5:
         st.divider()
 
         # KPI Metrics Row
-        wa_stats = get_whatsapp_stats()
+        wa_stats = get_remote_stats()
         kpi1, kpi2, kpi3, kpi4 = st.columns(4)
         with kpi1:
             st.metric("Total Scanned", wa_stats["total"])
@@ -1370,7 +1388,7 @@ with tab5:
                 clear_whatsapp_detections()
                 st.rerun()
 
-        wa_rows = get_whatsapp_detections(limit=100, verdict_filter=wa_filter or "ALL")
+        wa_rows = get_remote_detections(limit=100, verdict=wa_filter or "ALL")
 
         if wa_rows:
             chart_col, table_col = st.columns([1, 2])
