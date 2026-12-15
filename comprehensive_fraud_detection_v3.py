@@ -167,10 +167,10 @@ def analyze_message_comprehensively(text: str) -> Dict:
                 })
     
     # Decision
-    if result['legitimate_score'] >= 1.80:
+    if result['legitimate_score'] >= 0.90:  # 1 or more legitimate signals
         result['prediction'] = 'LEGITIMATE'
-        result['confidence'] = min(0.99, result['legitimate_score'] / 5)
-    elif result['fraud_score'] > 1.0:
+        result['confidence'] = min(0.99, 0.75 + (result['legitimate_score'] / 10))
+    elif result['fraud_score'] >= 0.95:  # any fraud signal
         result['prediction'] = 'FRAUD'
         result['confidence'] = min(0.99, result['fraud_score'] / 3)
     else:
