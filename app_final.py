@@ -1041,50 +1041,8 @@ with tab3:
 
 with tab4:
     st.markdown('<div class="card-final">', unsafe_allow_html=True)
-
-    import shutil, platform as _platform
-    _tesseract_ok = (
-        shutil.which("tesseract") is not None or
-        (_platform.system() == "Windows" and os.path.exists(r'C:\Program Files\Tesseract-OCR\tesseract.exe'))
-    )
-
-    if not _tesseract_ok:
-        st.markdown("### 📄 Document / Image Fraud Analysis")
-        st.info("🖼️ **Image OCR** is not available on this server. Paste the text from your document below for instant fraud analysis.")
-        doc_text = st.text_area("Paste document text here:", placeholder="Copy and paste the full text from your job offer letter, email or screenshot...", height=250)
-        if st.button("🔍 ANALYZE DOCUMENT TEXT", use_container_width=True):
-            if doc_text and doc_text.strip():
-                with st.spinner("🔍 Analyzing for fraud..."):
-                    result = analyze_message_comprehensively(doc_text)
-                if result['prediction'] == "FRAUD":
-                    st.markdown('<div class="result-scam-final"><div class="result-title-final">🚨 FRAUDULENT DOCUMENT</div></div>', unsafe_allow_html=True)
-                    risk_level = "CRITICAL"
-                elif result['prediction'] == "LEGITIMATE":
-                    st.markdown('<div class="result-safe-final"><div class="result-title-final">✅ DOCUMENT APPEARS LEGITIMATE</div></div>', unsafe_allow_html=True)
-                    risk_level = "LOW"
-                else:
-                    st.markdown('<div class="result-safe-final"><div class="result-title-final">❓ UNCERTAIN - NEEDS VERIFICATION</div></div>', unsafe_allow_html=True)
-                    risk_level = "UNKNOWN"
-                col1, col2, col3 = st.columns(3)
-                with col1: st.metric("Status", result['prediction'])
-                with col2: st.metric("Risk Level", risk_level)
-                with col3: st.metric("Confidence", f"{result['confidence']:.1%}")
-                if result.get('critical_fraud_flags'):
-                    st.markdown("### 🚩 Critical Fraud Indicators:")
-                    for flag in result['critical_fraud_flags']:
-                        with st.expander(f"🔴 {flag['keyword'].title()}"):
-                            st.markdown(f"**Why Suspicious:** {flag['why_suspicious']}")
-                            st.markdown(f"**Example:** {flag['real_world_example']}")
-                if result.get('legitimate_flags'):
-                    st.markdown("### ✅ Legitimate Indicators:")
-                    for flag in result['legitimate_flags']:
-                        with st.expander(f"🟢 {flag['keyword'].title()}"):
-                            st.markdown(f"**Why Genuine:** {flag['why_genuine']}")
-                            st.markdown(f"**Example:** {flag['real_world_example']}")
-            else:
-                st.warning("Please paste some text to analyze.")
-    else:
-        uploaded_file = st.file_uploader("Upload job offer document:", type=['png', 'jpg', 'jpeg'])
+    
+    uploaded_file = st.file_uploader("Upload job offer document:", type=['png', 'jpg', 'jpeg'])
     
     if uploaded_file:
         if st.button("🔍 ANALYZE DOCUMENT", use_container_width=True):
@@ -1093,20 +1051,16 @@ with tab4:
                 import pytesseract
                 import os
                 import sys
-                
-                # Add Tesseract to PATH environment variable
-                tesseract_path = r'C:\Program Files\Tesseract-OCR'
-                tessdata_path = r'C:\Program Files\Tesseract-OCR\tessdata'
-                
-                # Update PATH
-                if tesseract_path not in os.environ.get('PATH', ''):
-                    os.environ['PATH'] = tesseract_path + os.pathsep + os.environ.get('PATH', '')
-                
-                # Set the executable path
-                pytesseract.pytesseract.pytesseract_cmd = tesseract_path + r'\tesseract.exe'
-                
-                # Set tessdata
-                os.environ['TESSDATA_PREFIX'] = tessdata_path
+                import platform
+
+                # Set Tesseract path based on OS
+                if platform.system() == "Windows":
+                    tesseract_path = r'C:\Program Files\Tesseract-OCR'
+                    pytesseract.pytesseract.pytesseract_cmd = tesseract_path + r'\tesseract.exe'
+                    os.environ['TESSDATA_PREFIX'] = tesseract_path + r'\tessdata'
+                    if tesseract_path not in os.environ.get('PATH', ''):
+                        os.environ['PATH'] = tesseract_path + os.pathsep + os.environ.get('PATH', '')
+                # On Linux (Render), tesseract is at /usr/bin/tesseract — no config needed
                 
                 image = Image.open(uploaded_file)
                 st.image(image, caption="Uploaded Document", use_container_width=True)
@@ -1159,19 +1113,24 @@ with tab4:
                 
                 if "tesseract" in error_msg.lower() or "not installed" in error_msg.lower():
                     with st.expander("🔧 Fix Tesseract Issue"):
-                        st.markdown("""
-                        **System Check:**
-                        - ✓ Tesseract found at: C:\\Program Files\\Tesseract-OCR\\tesseract.exe
-                        - ✓ Language files at: C:\\Program Files\\Tesseract-OCR\\tessdata
-                        
-                        **Trying Workaround:**
-                        1. Close and reopen the app
-                        2. Restart Python interpreter
-                        3. If issue persists, try re-installing pytesseract:
-                           ```
-                           pip install --upgrade pytesseract
-                           ```
-                        """)
+                        import platform
+                        if platform.system() == "Windows":
+                            st.markdown("""
+                            **Install Tesseract on Windows:**
+                            1. Download from: https://github.com/UB-Mannheim/tesseract/wiki
+                            2. Install to: `C:\\Program Files\\Tesseract-OCR`
+                            3. Restart the app
+                            """)
+                        else:
+                            st.markdown("""
+                            **On Render/Linux** — Tesseract is installed via `packages.txt`.
+                            If this error persists, ensure `packages.txt` contains:
+                            ```
+                            tesseract-ocr
+                            tesseract-ocr-eng
+                            ```
+                            Then trigger a manual redeploy on Render.
+                            """)
                 else:
                     with st.expander("🔧 Troubleshooting"):
                         st.text(error_msg)
@@ -1198,7 +1157,15 @@ with tab5:
         import sys
 
         wa_cfg = check_whatsapp_configured()
-        webhook_ok, webhook_status_msg = check_webhook_server_health(5000)
+
+        # On Render the webhook runs as part of this same process via the app URL
+        import platform
+        is_render = os.getenv("RENDER") is not None
+        if is_render:
+            webhook_ok = True
+            webhook_status_msg = f"Webhook active at {os.getenv('RENDER_EXTERNAL_URL', 'your Render URL')}/webhook"
+        else:
+            webhook_ok, webhook_status_msg = check_webhook_server_health(5000)
 
         col_status1, col_status2 = st.columns(2)
         with col_status1:
@@ -1239,7 +1206,7 @@ with tab5:
                 else:
                     st.info(f"🟡 {webhook_status_msg}")
 
-                if not webhook_ok:
+                if not webhook_ok and not is_render:
                     if st.button("🚀 Start Local Webhook Server (:5000)", key="wa_start_webhook_btn", width="stretch"):
                         try:
                             webhook_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "whatsapp_webhook.py")
