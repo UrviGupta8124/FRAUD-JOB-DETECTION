@@ -1171,7 +1171,7 @@ with tab5:
 
         def get_remote_detections(limit=100, verdict="ALL"):
             try:
-                r = requests.get(f"{WEBHOOK_URL}/detections", params={"limit": limit, "verdict": verdict}, timeout=8)
+                r = requests.get(f"{WEBHOOK_URL}/detections", params={"limit": limit, "verdict": verdict}, timeout=30)
                 if r.ok:
                     return r.json().get("detections", [])
             except Exception:
@@ -1180,12 +1180,11 @@ with tab5:
 
         def get_remote_stats():
             try:
-                r = requests.get(f"{WEBHOOK_URL}/detections", params={"limit": 100}, timeout=8)
+                r = requests.get(f"{WEBHOOK_URL}/detections", params={"limit": 100}, timeout=30)
                 if r.ok:
-                    data = r.json()
-                    return data.get("stats", get_whatsapp_stats())
-            except Exception as e:
-                st.caption(f"Debug: {e}")
+                    return r.json().get("stats", {})
+            except Exception:
+                pass
             return get_whatsapp_stats()
 
         if is_render:
@@ -1194,7 +1193,7 @@ with tab5:
         else:
             webhook_ok, webhook_status_msg = check_webhook_server_health(5001)
 
-        # Always fetch from remote webhook service (works both locally and on Render)
+        # Always fetch from remote webhook service
         try:
             _test = requests.get(f"{WEBHOOK_URL}/health", timeout=3)
             use_remote = _test.ok
@@ -1259,8 +1258,9 @@ with tab5:
 
         st.divider()
 
-        # KPI Metrics Row
-        wa_stats = get_remote_stats()
+        # Wake up webhook service if sleeping, then load stats
+        with st.spinner("🔄 Loading detections from webhook service..."):
+            wa_stats = get_remote_stats()
         kpi1, kpi2, kpi3, kpi4 = st.columns(4)
         with kpi1:
             st.metric("Total Scanned", wa_stats["total"])
