@@ -15,6 +15,13 @@ import time
 
 load_dotenv()
 
+# Start WhatsApp webhook in background thread (works on Render and locally)
+try:
+    from webhook_runner import start_webhook_thread
+    start_webhook_thread(port=5001)
+except Exception as _we:
+    pass
+
 try:
     import torch
     from transformers import AutoTokenizer, AutoModelForSequenceClassification
@@ -1163,9 +1170,10 @@ with tab5:
         is_render = os.getenv("RENDER") is not None
         if is_render:
             webhook_ok = True
-            webhook_status_msg = f"Webhook active at {os.getenv('RENDER_EXTERNAL_URL', 'your Render URL')}/webhook"
+            render_url = os.getenv("RENDER_EXTERNAL_URL", "https://your-app.onrender.com")
+            webhook_status_msg = f"Webhook active at {render_url}/webhook"
         else:
-            webhook_ok, webhook_status_msg = check_webhook_server_health(5000)
+            webhook_ok, webhook_status_msg = check_webhook_server_health(5001)
 
         col_status1, col_status2 = st.columns(2)
         with col_status1:

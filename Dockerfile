@@ -19,6 +19,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 EXPOSE 8501
+EXPOSE 5001
 
 CMD streamlit run app_final.py \
     --server.port=$PORT \
