@@ -1,10 +1,14 @@
 services:
   - type: web
     name: fraudguard-pro
-    env: docker
+    env: python
     plan: free
+    buildCommand: "bash build.sh"
+    startCommand: "streamlit run app_final.py --server.port=$PORT --server.address=0.0.0.0 --server.headless=true"
     healthCheckPath: /_stcore/health
     envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.0
       - key: SERPAPI_KEY
         sync: false
       - key: EMAIL_ADDRESS
