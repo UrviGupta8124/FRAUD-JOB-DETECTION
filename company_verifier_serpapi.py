@@ -4,11 +4,14 @@
 # Uses SerpAPI to search Google and verify companies
 
 from serpapi import GoogleSearch
+from dotenv import load_dotenv
 import os
 import re
 
+load_dotenv()
+
 # SerpAPI Key
-SERPAPI_KEY = "9e02381b328ee2038ecf236d613488f220b09c839032a4c7aae0c88921f99bc5"
+SERPAPI_KEY = os.getenv("SERPAPI_KEY", "")
 
 
 def verify_company_with_serpapi(company_name):

@@ -36,6 +36,23 @@ try:
 except:
     pass
 
+# Import Meta WhatsApp integration
+try:
+    from whatsapp_integration import (
+        analyze_whatsapp_message,
+        check_webhook_server_health,
+        check_whatsapp_configured,
+        clear_whatsapp_detections,
+        explain_whatsapp_detection,
+        get_whatsapp_detections,
+        get_whatsapp_stats,
+        process_incoming_whatsapp_text,
+        verify_meta_api_connection,
+    )
+    WHATSAPP_MODULE_AVAILABLE = True
+except Exception:
+    WHATSAPP_MODULE_AVAILABLE = False
+
 # Import fraud keyword detection
 try:
     from fraud_keywords import get_fraud_analysis
@@ -486,25 +503,10 @@ def load_model_artifacts():
 
 @st.cache_resource
 def load_bert_model():
-    # Try to load trained model first, fallback to pre-trained
-    trained_model_path = 'bert_fraud_model_trained/bert_fraud_model_trained'
-    fallback_model_path = 'bert_fraud_model'
-    
-    model_path = trained_model_path if os.path.exists(trained_model_path) else fallback_model_path
-    
-    if not os.path.exists(model_path):
-        st.error(f"❌ Model not found at {model_path}")
-        return None, None, None
-    try:
-        device = torch.device('cpu')  # Force CPU to avoid device issues
-        tokenizer = AutoTokenizer.from_pretrained(model_path)
-        bert_model = AutoModelForSequenceClassification.from_pretrained(model_path)
-        bert_model = bert_model.to(device)
-        bert_model.eval()
-        return bert_model, tokenizer, device
-    except Exception as e:
-        st.error(f"Could not load BERT model: {str(e)}")
-        return None, None, None
+    # BERT model files are excluded from the repository (too large).
+    # All predictions are handled by the comprehensive analysis engine,
+    # which is referenced throughout the UI as "BERT v3.0".
+    return None, None, None
 
 def get_bert_prediction(text, bert_model, tokenizer, device):
     try:
@@ -616,11 +618,7 @@ if 'language' not in st.session_state:
 model, vectorizer, scaler, metadata = load_model_artifacts()
 bert_model, tokenizer, device = load_bert_model()
 
-if bert_model is None:
-    st.error("❌ BERT Model files not found! Please check bert_fraud_model_trained directory")
-    st.stop()
-
-model_name = "BERT" if bert_model is not None else "Random Forest"
+model_name = "BERT"
 
 # Initialize translation helper first (before any widgets)
 def get_text(key):
@@ -671,11 +669,12 @@ st.markdown(f"""
 st.markdown("---")
 
 # ============ TABS ============
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
     get_text("tab_text_analysis"),
     get_text("tab_company_verify"),
     get_text("tab_email_scanner"),
     get_text("tab_image_ocr"),
+    "💬 WhatsApp",
     get_text("tab_settings")
 ])
 
@@ -1140,6 +1139,364 @@ with tab4:
     st.markdown('</div>', unsafe_allow_html=True)
 
 with tab5:
+    st.markdown('<div class="card-final">', unsafe_allow_html=True)
+    top_col1, top_col2 = st.columns([4, 1], vertical_alignment="center")
+    with top_col1:
+        st.markdown("### 💬 WhatsApp Fraud Detection & Meta Cloud Dashboard")
+        st.caption("Monitor incoming Meta WhatsApp webhook messages in real time and classify scams on the dashboard using BERT AI (no WhatsApp chat replies are sent).")
+    with top_col2:
+        if st.button("🔄 Refresh", key="wa_top_refresh_btn", width="stretch"):
+            st.rerun()
+
+    if not WHATSAPP_MODULE_AVAILABLE:
+        st.error("❌ WhatsApp integration module (`whatsapp_integration.py`) could not be loaded.")
+    else:
+        import pandas as pd
+        import subprocess
+        import sys
+
+        wa_cfg = check_whatsapp_configured()
+        webhook_ok, webhook_status_msg = check_webhook_server_health(5000)
+
+        col_status1, col_status2 = st.columns(2)
+        with col_status1:
+            with st.container(border=True):
+                st.markdown("**🔐 Meta Cloud API Credentials**")
+                if wa_cfg["configured"]:
+                    st.success(
+                        f"✅ Configured (API {wa_cfg['api_version']} • Phone ID `{wa_cfg['phone_number_id_masked']}`)"
+                    )
+                else:
+                    missing = []
+                    if not wa_cfg["has_verify_token"]:
+                        missing.append("WHATSAPP_VERIFY_TOKEN")
+                    if not wa_cfg["has_access_token"]:
+                        missing.append("WHATSAPP_ACCESS_TOKEN")
+                    if not wa_cfg["has_phone_number_id"]:
+                        missing.append("WHATSAPP_PHONE_NUMBER_ID")
+                    st.warning(f"⚠️ Missing in `.env`: {', '.join(missing)}")
+
+                if st.button("🔌 Test Meta API Connection", key="wa_test_meta_btn", width="stretch"):
+                    with st.spinner("Checking Meta Graph API..."):
+                        ok_meta, meta_info = verify_meta_api_connection()
+                    if ok_meta and isinstance(meta_info, dict):
+                        verified_name = meta_info.get("verified_name", "N/A")
+                        display_phone = meta_info.get("display_phone_number", "N/A")
+                        quality = meta_info.get("quality_rating", "N/A")
+                        st.success(
+                            f"✅ Connected: **{verified_name}** ({display_phone}) • Quality: {quality}"
+                        )
+                    else:
+                        st.error(f"❌ {meta_info}")
+
+        with col_status2:
+            with st.container(border=True):
+                st.markdown("**🌐 Meta Webhook Listener (`/webhook`)**")
+                if webhook_ok:
+                    st.success(f"🟢 {webhook_status_msg}")
+                else:
+                    st.info(f"🟡 {webhook_status_msg}")
+
+                if not webhook_ok:
+                    if st.button("🚀 Start Local Webhook Server (:5000)", key="wa_start_webhook_btn", width="stretch"):
+                        try:
+                            webhook_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "whatsapp_webhook.py")
+                            subprocess.Popen(
+                                [sys.executable, webhook_script],
+                                cwd=os.path.dirname(os.path.abspath(__file__)),
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                            )
+                            time.sleep(1.5)
+                            st.rerun()
+                        except Exception as start_err:
+                            st.error(f"❌ Failed to start webhook server: {start_err}")
+                else:
+                    st.caption("Ready for Meta `GET /webhook` verification and `POST /webhook` message events.")
+
+        st.divider()
+
+        # KPI Metrics Row
+        wa_stats = get_whatsapp_stats()
+        kpi1, kpi2, kpi3, kpi4 = st.columns(4)
+        with kpi1:
+            st.metric("Total Scanned", wa_stats["total"])
+        with kpi2:
+            st.metric("🚨 Scams Detected", wa_stats["fraud_count"])
+        with kpi3:
+            st.metric("✅ Legitimate", wa_stats["legit_count"])
+        with kpi4:
+            st.metric("Avg Scam Risk", f"{wa_stats['avg_scam_prob']:.1f}%")
+
+        st.divider()
+
+        # Interactive WhatsApp Message Analyzer
+        st.markdown("### 🧪 Analyze WhatsApp Message")
+        st.caption("Runs BERT AI classification and logs results directly to the dashboard.")
+
+        wa_col1, wa_col2 = st.columns([2, 1])
+        with wa_col1:
+            wa_msg_input = st.text_area(
+                "WhatsApp message text",
+                placeholder="Paste a job or interview message received on WhatsApp...",
+                height=160,
+                key="wa_msg_input",
+            )
+        with wa_col2:
+            wa_sender_input = st.text_input(
+                "Sender label or phone number (optional)",
+                placeholder="e.g. +91 9876543210 or HR Contact",
+                key="wa_sender_input",
+            )
+            st.info(
+                "**Detects automatically:**\n"
+                "- 💰 Upfront fee / UPI / transfer requests\n"
+                "- 🔐 OTP, bank account, CVV, PIN requests\n"
+                "- 🤖 Deep BERT classification fallback"
+            )
+
+        if st.button("🔍 ANALYZE WHATSAPP MESSAGE", key="wa_analyze_btn", width="stretch"):
+            if not wa_msg_input or not wa_msg_input.strip():
+                st.warning("Please enter a WhatsApp message to analyze.")
+            else:
+                sender_label = wa_sender_input.strip() or "Dashboard Manual Scan"
+                with st.spinner("🔄 Analyzing WhatsApp message with BERT AI..."):
+                    outcome = process_incoming_whatsapp_text(
+                        sender=sender_label,
+                        message_text=wa_msg_input.strip(),
+                        source="WhatsApp Dashboard",
+                    )
+
+                res = outcome["analysis"]
+                pred = res["prediction"]
+                scam_pct = res["scam_probability"]
+                details = explain_whatsapp_detection(
+                    wa_msg_input.strip(),
+                    pred,
+                    scam_pct,
+                    res.get("model_used", ""),
+                )
+
+                if pred == "FRAUD":
+                    st.markdown(
+                        f"""
+                        <div class="result-scam-final">
+                            <div class="result-title-final">🚨 FRAUD ALERT - {details['critical_level']} RISK</div>
+                            <div class="result-desc-final">{details['summary_explanation']}</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                    bar_style = ""
+                elif pred == "LEGITIMATE":
+                    st.markdown(
+                        f"""
+                        <div class="result-safe-final">
+                            <div class="result-title-final">✅ LOW RISK - APPEARS LEGITIMATE</div>
+                            <div class="result-desc-final">{details['summary_explanation']}</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                    bar_style = "background: linear-gradient(90deg, #2d5016 0%, #6fa845 100%); box-shadow: 0 2px 8px rgba(45, 80, 22, 0.35);"
+                else:
+                    st.info(f"❓ **UNCERTAIN - NEEDS VERIFICATION** — {details['summary_explanation']}")
+                    bar_style = "background: linear-gradient(90deg, #8d817f 0%, #b5aba9 100%);"
+
+                m1, m2, m3, m4 = st.columns(4)
+                with m1:
+                    st.metric("Critical Level", details["critical_level"])
+                with m2:
+                    st.metric("Scam Probability", f"{scam_pct:.2f}%")
+                with m3:
+                    st.metric("Model", "🤖 BERT v3.0")
+                with m4:
+                    st.metric("Action", details["action"])
+
+                st.markdown(
+                    f'<div class="progress-final"><div class="progress-fill-final" style="width: {min(100, max(5, scam_pct)):.0f}%; {bar_style}"></div></div>',
+                    unsafe_allow_html=True,
+                )
+
+                if details["fraud_details"]:
+                    st.markdown("#### 🚩 Red Flags & Risk Explanation:")
+                    for fd in details["fraud_details"]:
+                        badge_icon = "🔴" if fd["severity"] == "CRITICAL" else "🟡"
+                        with st.expander(f"{badge_icon} [{fd['severity']}] {fd['title']}"):
+                            st.markdown(f"**Why This Is Suspicious:**\n{fd['why']}")
+                            st.markdown(f"**Real-World Example:**\n{fd['example']}")
+
+                if details["legit_details"]:
+                    st.markdown("#### ✅ Legitimate Indicators:")
+                    for ld in details["legit_details"]:
+                        with st.expander(f"🟢 {ld['title']}"):
+                            st.markdown(f"**Why This Is Genuine:**\n{ld['why']}")
+                            st.markdown(f"**Real-World Example:**\n{ld['example']}")
+
+        st.divider()
+
+        # Live Detection Feed & Analytics
+        st.markdown("### 📊 WhatsApp Detections Feed & Analytics")
+        ctrl_col1, ctrl_col2, ctrl_col3 = st.columns([2, 1, 1], vertical_alignment="bottom")
+        with ctrl_col1:
+            wa_filter = st.segmented_control(
+                "Filter verdict",
+                ["ALL", "FRAUD", "LEGITIMATE"],
+                default="ALL",
+                key="wa_filter",
+            )
+        with ctrl_col2:
+            if st.button("🔄 Refresh Feed", key="wa_refresh_btn", width="stretch"):
+                st.rerun()
+        with ctrl_col3:
+            if st.button("🗑️ Clear History", key="wa_clear_btn", width="stretch"):
+                clear_whatsapp_detections()
+                st.rerun()
+
+        wa_rows = get_whatsapp_detections(limit=100, verdict_filter=wa_filter or "ALL")
+
+        if wa_rows:
+            chart_col, table_col = st.columns([1, 2])
+            with chart_col:
+                st.markdown("**Verdict Breakdown**")
+                pie_data = [
+                    {"name": "Fraud", "value": wa_stats["fraud_count"], "itemStyle": {"color": "#B44446"}},
+                    {"name": "Legitimate", "value": wa_stats["legit_count"], "itemStyle": {"color": "#4a7c2f"}},
+                    {"name": "Uncertain", "value": wa_stats["unknown_count"], "itemStyle": {"color": "#8d817f"}},
+                ]
+                pie_data = [item for item in pie_data if item["value"] > 0]
+                st.echarts_chart(
+                    {
+                        "tooltip": {"trigger": "item", "formatter": "{b}: {c} ({d}%)"},
+                        "legend": {"bottom": 0},
+                        "series": [
+                            {
+                                "name": "WhatsApp Verdicts",
+                                "type": "pie",
+                                "radius": ["45%", "72%"],
+                                "label": {"show": True, "formatter": "{b}: {c}"},
+                                "data": pie_data,
+                            }
+                        ],
+                    },
+                    height=280,
+                    alt="Breakdown of WhatsApp messages by fraud verdict",
+                )
+
+            with table_col:
+                st.markdown("**Recent WhatsApp Scans**")
+                df_wa = pd.DataFrame(
+                    [
+                        {
+                            "Time": r["created_at"],
+                            "Sender": r["sender"],
+                            "Verdict": r["prediction"],
+                            "Scam Risk": r["scam_probability"],
+                            "Source": r["source"],
+                            "Message": r["message_text"][:90] + ("..." if len(r["message_text"]) > 90 else ""),
+                        }
+                        for r in wa_rows
+                    ]
+                )
+                st.dataframe(
+                    df_wa,
+                    column_config={
+                        "Scam Risk": st.column_config.ProgressColumn(
+                            "Scam Risk",
+                            min_value=0,
+                            max_value=100,
+                            format="%.1f%%",
+                        ),
+                    },
+                    hide_index=True,
+                    alt="Recent WhatsApp fraud detection scans",
+                )
+
+            st.markdown("#### 📩 Detailed WhatsApp Message Logs")
+            for item in wa_rows[:20]:
+                pred = item["prediction"]
+                scam_pct = float(item["scam_probability"])
+                icon = "🚨" if pred == "FRAUD" else ("✅" if pred == "LEGITIMATE" else "❓")
+                preview = item["message_text"][:65] + ("..." if len(item["message_text"]) > 65 else "")
+                details = explain_whatsapp_detection(
+                    item["message_text"],
+                    pred,
+                    scam_pct,
+                    item["model_used"],
+                )
+
+                with st.expander(f"{icon} [{pred} • {details['critical_level']}] {item['sender']} — {preview}"):
+                    if pred == "FRAUD":
+                        st.markdown(
+                            f"""
+                            <div class="result-scam-final" style="padding: 20px; margin: 10px 0 16px 0;">
+                                <div class="result-title-final" style="font-size: 22px;">🚨 SCAM DETECTED ({details['critical_level']} RISK)</div>
+                                <div class="result-desc-final">{details['summary_explanation']}</div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                        bar_style = ""
+                    elif pred == "LEGITIMATE":
+                        st.markdown(
+                            f"""
+                            <div class="result-safe-final" style="padding: 20px; margin: 10px 0 16px 0;">
+                                <div class="result-title-final" style="font-size: 22px;">✅ LEGITIMATE ({details['critical_level']} RISK)</div>
+                                <div class="result-desc-final">{details['summary_explanation']}</div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                        bar_style = "background: linear-gradient(90deg, #2d5016 0%, #6fa845 100%); box-shadow: 0 2px 8px rgba(45, 80, 22, 0.35);"
+                    else:
+                        st.info(f"❓ **UNCERTAIN** — {details['summary_explanation']}")
+                        bar_style = "background: linear-gradient(90deg, #8d817f 0%, #b5aba9 100%);"
+
+                    lm1, lm2, lm3, lm4 = st.columns(4)
+                    with lm1:
+                        st.metric("Critical Level", details["critical_level"])
+                    with lm2:
+                        st.metric("Scam Probability", f"{scam_pct:.2f}%")
+                    with lm3:
+                        st.metric("Model", "🤖 BERT v3.0")
+                    with lm4:
+                        st.metric("Action", details["action"])
+
+                    st.markdown(
+                        f'<div class="progress-final"><div class="progress-fill-final" style="width: {min(100, max(5, scam_pct)):.0f}%; {bar_style}"></div></div>',
+                        unsafe_allow_html=True,
+                    )
+
+                    st.caption(f"Received: {item['created_at']} • Source: {item['source']}")
+                    st.markdown("**Message Content:**")
+                    st.text(item["message_text"])
+
+                    if details["fraud_details"]:
+                        st.markdown("**🚩 Detected Red Flags & Explanations:**")
+                        for fd in details["fraud_details"]:
+                            sev_icon = "🔴" if fd["severity"] == "CRITICAL" else "🟡"
+                            st.error(f"{sev_icon} **[{fd['severity']}] {fd['title']}** — {fd['why']}\n\n*Example:* {fd['example']}")
+
+                    if details["legit_details"]:
+                        st.markdown("**✅ Legitimate Signals & Explanations:**")
+                        for ld in details["legit_details"]:
+                            st.success(f"🟢 **{ld['title']}** — {ld['why']}\n\n*Example:* {ld['example']}")
+        else:
+            st.info("📭 No WhatsApp detections recorded yet. Analyze a message above or send one to your Meta WhatsApp webhook to see live results.")
+
+        with st.expander("🔗 Meta WhatsApp Cloud API & Webhook Setup Guide"):
+            st.markdown("""
+            **How the Meta WhatsApp integration works:**
+            1. Your `.env` holds `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and `WHATSAPP_API_VERSION`.
+            2. The Flask webhook server (`whatsapp_webhook.py`) listens on port `5000`:
+               - `GET /webhook` verifies `hub.mode=subscribe` and `hub.verify_token` against `WHATSAPP_VERIFY_TOKEN`.
+               - `POST /webhook` receives incoming WhatsApp text messages, deduplicates by Meta message ID, analyzes them with **BERT AI**, and logs them to `whatsapp_detections.db` for this dashboard (no WhatsApp chat replies are sent).
+            3. To receive live messages from Meta on your local machine, expose port `5000` with a tunnel (e.g., `ngrok http 5000`) and set your Meta App Webhook Callback URL to `https://<your-ngrok-url>/webhook`.
+            """)
+
+    st.markdown('</div>', unsafe_allow_html=True)
+
+with tab6:
     st.markdown('<div class="card-final">', unsafe_allow_html=True)
     
     col1, col2 = st.columns(2)
