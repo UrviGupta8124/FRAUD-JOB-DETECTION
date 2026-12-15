@@ -1051,20 +1051,16 @@ with tab4:
                 import pytesseract
                 import os
                 import sys
-                
-                # Add Tesseract to PATH environment variable
-                tesseract_path = r'C:\Program Files\Tesseract-OCR'
-                tessdata_path = r'C:\Program Files\Tesseract-OCR\tessdata'
-                
-                # Update PATH
-                if tesseract_path not in os.environ.get('PATH', ''):
-                    os.environ['PATH'] = tesseract_path + os.pathsep + os.environ.get('PATH', '')
-                
-                # Set the executable path
-                pytesseract.pytesseract.pytesseract_cmd = tesseract_path + r'\tesseract.exe'
-                
-                # Set tessdata
-                os.environ['TESSDATA_PREFIX'] = tessdata_path
+                import platform
+
+                # Set Tesseract path based on OS
+                if platform.system() == "Windows":
+                    tesseract_path = r'C:\Program Files\Tesseract-OCR'
+                    pytesseract.pytesseract.pytesseract_cmd = tesseract_path + r'\tesseract.exe'
+                    os.environ['TESSDATA_PREFIX'] = tesseract_path + r'\tessdata'
+                    if tesseract_path not in os.environ.get('PATH', ''):
+                        os.environ['PATH'] = tesseract_path + os.pathsep + os.environ.get('PATH', '')
+                # On Linux (Render), tesseract is at /usr/bin/tesseract — no config needed
                 
                 image = Image.open(uploaded_file)
                 st.image(image, caption="Uploaded Document", use_container_width=True)
