@@ -1171,7 +1171,7 @@ with tab5:
 
         def get_remote_detections(limit=100, verdict="ALL"):
             try:
-                r = requests.get(f"{WEBHOOK_URL}/detections", params={"limit": limit, "verdict": verdict}, timeout=5)
+                r = requests.get(f"{WEBHOOK_URL}/detections", params={"limit": limit, "verdict": verdict}, timeout=8)
                 if r.ok:
                     return r.json().get("detections", [])
             except Exception:
@@ -1180,11 +1180,12 @@ with tab5:
 
         def get_remote_stats():
             try:
-                r = requests.get(f"{WEBHOOK_URL}/detections", params={"limit": 1}, timeout=5)
+                r = requests.get(f"{WEBHOOK_URL}/detections", params={"limit": 100}, timeout=8)
                 if r.ok:
-                    return r.json().get("stats", {})
-            except Exception:
-                pass
+                    data = r.json()
+                    return data.get("stats", get_whatsapp_stats())
+            except Exception as e:
+                st.caption(f"Debug: {e}")
             return get_whatsapp_stats()
 
         if is_render:
@@ -1192,6 +1193,13 @@ with tab5:
             webhook_status_msg = f"Webhook active at {WEBHOOK_URL}/webhook"
         else:
             webhook_ok, webhook_status_msg = check_webhook_server_health(5001)
+
+        # Always fetch from remote webhook service (works both locally and on Render)
+        try:
+            _test = requests.get(f"{WEBHOOK_URL}/health", timeout=3)
+            use_remote = _test.ok
+        except Exception:
+            use_remote = False
 
         col_status1, col_status2 = st.columns(2)
         with col_status1:
