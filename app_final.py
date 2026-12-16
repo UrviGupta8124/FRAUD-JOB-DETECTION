@@ -15,6 +15,8 @@ import time
 
 load_dotenv()
 
+import requests
+
 # Start WhatsApp webhook in background thread (works on Render and locally)
 try:
     from webhook_runner import start_webhook_thread
